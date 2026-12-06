@@ -1,5 +1,5 @@
 #!/bin/sh
-# 容器入口：EXPLORER_ENABLE=true 时在后台附带 online-explorer（只读浏览整个 ComfyUI 目录），
+# 容器入口：固定附带 online-explorer（后台，只读浏览整个 ComfyUI 目录），
 # 然后 exec CMD，让 ComfyUI 保持 PID 1 —— docker stop 的 SIGTERM 直达主进程。
 # explorer 挂了不影响主服务。
 #
@@ -7,7 +7,6 @@
 # bind mount 的宿主目录属主由使用者自己保证。
 #
 # 环境变量（开关大小写不敏感：true / yes / on / 1 为开，其余均为关，默认关）：
-#   EXPLORER_ENABLE    开=后台启动 explorer
 #   EXPLORER_PORT      explorer 监听端口，默认 8000；只影响容器内部，
 #                      compose 里的 EXPLORER_PORT 只改宿主映射，容器内始终是 8000
 #   EXPLORER_PASSWORD  设置后要求访问密码；留空不设
@@ -27,14 +26,12 @@ is_true() {
   esac
 }
 
-if is_true "${EXPLORER_ENABLE:-false}"; then
-  (
-    set -- /home/ubuntu/ComfyUI -p "${EXPLORER_PORT:-8000}"
-    if [ -n "$EXPLORER_PASSWORD" ]; then set -- "$@" -P "$EXPLORER_PASSWORD"; fi
-    if is_true "${EXPLORER_EDIT:-false}"; then set -- "$@" -E; fi
-    if is_true "${EXPLORER_PUBLIC_FILES:-false}"; then set -- "$@" --public-files; fi
-    exec online-explorer "$@"
-  ) &
-fi
+(
+  set -- /home/ubuntu/ComfyUI -p "${EXPLORER_PORT:-8000}"
+  if [ -n "$EXPLORER_PASSWORD" ]; then set -- "$@" -P "$EXPLORER_PASSWORD"; fi
+  if is_true "${EXPLORER_EDIT:-false}"; then set -- "$@" -E; fi
+  if is_true "${EXPLORER_PUBLIC_FILES:-false}"; then set -- "$@" --public-files; fi
+  exec online-explorer "$@"
+) &
 
 exec "$@"

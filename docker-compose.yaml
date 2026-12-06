@@ -6,12 +6,12 @@
 #   - 换镜像 tag         → image
 #   - 换对外端口         → ports 里的 "8188:8188"
 #   - 换权重目录         → volumes 里的 ./models
-#   - 开关 online-explorer → environment 里的 EXPLORER_ENABLE / EXPLORER_EDIT / EXPLORER_PUBLIC_FILES
+#   - explorer 的编辑 / 直链开关 → environment 里的 EXPLORER_EDIT / EXPLORER_PUBLIC_FILES
 #
 #   docker compose up -d
 #
-# 容器内跑两个进程：前台 ComfyUI（:8188）；后台 online-explorer（:8000，附加能力，
-# 默认关闭，EXPLORER_ENABLE 改成 "true" 才启动；只读浏览整个 ComfyUI 目录）。
+# 容器内固定跑两个进程：前台 ComfyUI（:8188）；后台 online-explorer（:8000，
+# 只读浏览整个 ComfyUI 目录）。
 #
 # 数据流向：
 #   - 输入：POST /upload/image 上传；容器内 input/ 是临时区，重建容器即清空
@@ -33,12 +33,11 @@ services:
     ports:
       # 左边宿主端口，右边容器端口；改对外端口只改左边
       - "8188:8188"
-      # 同容器内的 online-explorer（仅 EXPLORER_ENABLE=true 时启动）；不需要对外时删掉这行
+      # 同容器内的 online-explorer（随容器固定启动）；不需要对外时删掉这行
       - "8000:8000"
     environment:
-      # 是否启动容器内的 online-explorer（大小写不敏感；true / yes / on / 1 为开）
-      EXPLORER_ENABLE: "true"
-      # 默认只读浏览；改成 "true" 后允许在线编辑（上传 / 改名 / 删除），取值同 EXPLORER_ENABLE
+      # 默认只读浏览；改成 "true" 后允许在线编辑（上传 / 改名 / 删除）；
+      # 取值大小写不敏感，true / yes / on / 1 为开（下面同样适用）
       EXPLORER_EDIT: "true"
       # 改成 "true" 后即使设了密码，/raw 直链也免密可下载（给第三方工具取文件），取值同上
       EXPLORER_PUBLIC_FILES: "true"

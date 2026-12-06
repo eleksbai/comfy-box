@@ -59,7 +59,7 @@ RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127
     git clone --depth 1 https://github.com/jtydhr88/ComfyArt.git custom_nodes/ComfyArt \
  && pip install --proxy $PROXY -r custom_nodes/ComfyArt/requirements.txt
 
-# 浏览器文件管理器 online-explorer（镜像入口按 EXPLORER_ENABLE=true 决定是否附带），
+# 浏览器文件管理器 online-explorer（镜像入口固定附带，后台随容器启动），
 # 提供 online-explorer 命令，默认监听 8000 端口。
 RUN pip install --proxy $PROXY online-explorer
 
@@ -67,11 +67,11 @@ RUN pip install --proxy $PROXY online-explorer
 RUN python -c "import torch, sys; c = torch.version.cuda; sys.exit(0 if c and int(c.split('.')[0]) >= 13 else f'torch 是 CUDA {c} 构建的，需要 cu130 及以上')"
 
 EXPOSE 8188
-# 8000：online-explorer（由 EXPLORER_ENABLE=true 开启，默认关闭）
+# 8000：online-explorer（入口脚本固定启动）
 EXPOSE 8000
 
-# 启动入口：脚本随仓库维护（entrypoint.sh），EXPLORER_ENABLE=true 时后台附带 online-explorer，
-# 再 exec CMD（ComfyUI 保持 PID 1）；开关与参数说明见脚本头部注释。
+# 启动入口：脚本随仓库维护（entrypoint.sh），固定后台附带 online-explorer，
+# 再 exec CMD（ComfyUI 保持 PID 1）；参数说明见脚本头部注释。
 # 放在最后一层：改脚本不会连累前面的安装层。COPY 出来的文件默认 root 属主，
 # 只要 0755，ubuntu 用户就能执行；所以临时切 root 补个可执行位再切回，
 # 不用 --chown / --chmod，也不用 install 中转。
@@ -82,6 +82,6 @@ USER ubuntu
 
 # 默认只用 ComfyUI 默认参数，只加 --listen（默认只监听 127.0.0.1，容器外访问不到）。
 # 显存/内存调参统一在 docker-compose.yaml 的 command 里覆盖（覆盖 CMD，入口仍生效）。
-# ENTRYPOINT 固定为上面的入口脚本，不要用 command 覆盖掉它，否则 explorer 开关失效。
+# ENTRYPOINT 固定为上面的入口脚本，不要用 command 覆盖掉它，否则 explorer 不会启动。
 ENTRYPOINT ["/home/ubuntu/entrypoint.sh"]
 CMD ["python", "main.py", "--listen", "0.0.0.0"]
