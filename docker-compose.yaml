@@ -1,0 +1,72 @@
+# 通用 ComfyUI 镜像服务：任意满足 GPU 驱动要求的宿主直接启动，不依赖仓库里的任何文件。
+# 运行时只有模型权重走目录映射（体积大、不进镜像）；输入输出全部走 HTTP API，
+# 不在宿主保存业务数据。
+#
+# 本文件不做变量插值（不读 .env、不认 ${VAR}），就是给用户复制后直接改的：
+#   - 换镜像 tag         → image
+#   - 换对外端口         → ports 里的 "8188:8188"
+#   - 换权重目录         → volumes 里的 ./models
+#   - 开关 online-explorer → environment 里的 EXPLORER_ENABLE / EXPLORER_EDIT / EXPLORER_PUBLIC_FILES
+#
+#   docker compose up -d
+#
+# 容器内跑两个进程：前台 ComfyUI（:8188）；后台 online-explorer（:8000，附加能力，
+# 默认关闭，EXPLORER_ENABLE 改成 "true" 才启动；只读浏览整个 ComfyUI 目录）。
+#
+# 数据流向：
+#   - 输入：POST /upload/image 上传；容器内 input/ 是临时区，重建容器即清空
+#   - 产物：GET /view?filename=... 取回，或直接用 :8000 浏览；output/ 挂命名卷，重建不丢
+#   - 工作流 / 设置：user/ 挂命名卷
+#   - custom_nodes：全部打进镜像；容器内通过 UI 新装的节点随容器重建丢失
+#
+# 启动参数只留 --listen：这一版 ComfyUI 默认启用 DynamicVRAM，会按可用显存自动把权重
+# 分块流式换入，小显存卡不需要 --lowvram / --novram / --reserve-vram。
+# 需要调参时只改 command 一行再 docker compose up -d 重建容器，不必重新构建镜像。
+
+services:
+  comfy-box:
+    image: comfy-box:latest
+    # 固定容器名，便于 docker exec / docker logs 直接用 comfy-box
+    container_name: comfy-box
+    # 被内核 OOM killer 杀掉（Exited 137）时最多重试 3 次就停：反复重载权重只会拖死宿主
+    restart: on-failure:3
+    ports:
+      # 左边宿主端口，右边容器端口；改对外端口只改左边
+      - "8188:8188"
+      # 同容器内的 online-explorer（仅 EXPLORER_ENABLE=true 时启动）；不需要对外时删掉这行
+      - "8000:8000"
+    environment:
+      # 是否启动容器内的 online-explorer（大小写不敏感；true / yes / on / 1 为开）
+      EXPLORER_ENABLE: "true"
+      # 默认只读浏览；改成 "true" 后允许在线编辑（上传 / 改名 / 删除），取值同 EXPLORER_ENABLE
+      EXPLORER_EDIT: "true"
+      # 改成 "true" 后即使设了密码，/raw 直链也免密可下载（给第三方工具取文件），取值同上
+      EXPLORER_PUBLIC_FILES: "true"
+      # 浏览器访问密码；留空不设
+      EXPLORER_PASSWORD: "comfy-box"
+    volumes:
+      # 唯一映射：模型权重。宿主目录不存在时 Docker 会建成 root 属主导致写失败，先手工创建。
+      - ./models:/home/ubuntu/ComfyUI/models
+      # 命名卷：容器重建后仍保留；不需要跨重启保留产物时删掉这两行即可
+      - comfy-box-output:/home/ubuntu/ComfyUI/output
+      - comfy-box-user:/home/ubuntu/ComfyUI/user
+    gpus: all
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # 一次出片刷几百行日志，默认 json-file 不封顶会吃满系统盘
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+volumes:
+  # 显式 name：避免 compose 项目名前缀叠加成 comfy-box_comfy-box-output
+  comfy-box-output:
+    name: comfy-box-output
+  comfy-box-user:
+    name: comfy-box-user

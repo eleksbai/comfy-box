@@ -1,0 +1,5 @@
+# 构建上下文只需要 Dockerfile + entrypoint.sh；其余全部挡掉，避免几十 G 的模型目录、
+# 本地 venv 被扫进 docker build 的上下文。以后要 COPY 新文件时，在下面加一条 !文件名。
+*
+!Dockerfile
+!entrypoint.sh

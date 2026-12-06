@@ -1,0 +1,87 @@
+# 通用 ComfyUI 运行镜像：ComfyUI 源码、python venv、torch、内置自定义节点全部打进镜像，
+# 运行时不依赖宿主任何本地文件，唯一的运行时映射是模型权重目录（见 docker-compose.yaml）。
+# 构建走 ./build.sh（产物 tag: comfy-box:latest），构建上下文就是本目录，只 COPY 入口脚本
+# entrypoint.sh（其余内容靠 .dockerignore 挡掉，模型目录几十 G 不会进上下文）：
+#   ./build.sh
+#   或 docker build -t comfy-box:latest .
+#
+# 宿主要求：NVIDIA 驱动 >= 580 + NVIDIA Container Toolkit（torch cu130 wheel 的下限）。
+FROM nvidia/cuda:13.0.2-cudnn-devel-ubuntu24.04
+
+# 选 devel 而非 runtime：triton JIT 编译需要 ptxas。
+# 构建期代理，只给 apt / git / pip 用，默认不启用：
+#   docker build --build-arg PROXY=http://host:port .
+ARG PROXY=
+
+# ComfyUI 源码来源，可换成自己的 fork 或固定到某个分支 / tag：
+#   docker build --build-arg COMFYUI_REF=v0.3.40 .
+ARG COMFYUI_REPO=https://github.com/Comfy-Org/ComfyUI.git
+ARG COMFYUI_REF=master
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PATH=/home/ubuntu/venv/bin:$PATH
+
+RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127.0.0.1 \
+    apt-get update \
+ && apt-get install -y --no-install-recommends \
+        python3 \
+        python3-venv \
+        python3-dev \
+        git \
+        ca-certificates \
+        build-essential \
+        gdb \
+        ffmpeg \
+        nano \
+        libgl1 \
+        libglib2.0-0t64 \
+ && rm -rf /var/lib/apt/lists/*
+
+# 基础镜像自带 ubuntu 用户（uid/gid 1000），直接用它安装运行
+USER ubuntu
+
+RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127.0.0.1 \
+    git clone --depth 1 --branch "$COMFYUI_REF" "$COMFYUI_REPO" /home/ubuntu/ComfyUI
+
+WORKDIR /home/ubuntu/ComfyUI
+
+# torch 从 cu130 索引装（20 系及以上要求 cu130+），requirements.txt 里的 torch
+# 无版本约束，不会被后续 pip 覆盖。
+RUN python3 -m venv /home/ubuntu/venv \
+ && pip install --proxy $PROXY --upgrade pip \
+ && pip install --proxy $PROXY --index-url https://download.pytorch.org/whl/cu130 torch torchvision \
+ && pip install --proxy $PROXY  -r requirements.txt
+
+# 内置自定义节点 ComfyArt（图层拆分 / 矢量化 / OCR 等），依赖一并装进 venv。
+RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127.0.0.1 \
+    git clone --depth 1 https://github.com/jtydhr88/ComfyArt.git custom_nodes/ComfyArt \
+ && pip install --proxy $PROXY -r custom_nodes/ComfyArt/requirements.txt
+
+# 浏览器文件管理器 online-explorer（镜像入口按 EXPLORER_ENABLE=true 决定是否附带），
+# 提供 online-explorer 命令，默认监听 8000 端口。
+RUN pip install --proxy $PROXY online-explorer
+
+# CUDA < 13 会让 comfy-kitchen 的 CUDA 后端被整体关掉（comfy/quant_ops.py），构建时就拦住。
+RUN python -c "import torch, sys; c = torch.version.cuda; sys.exit(0 if c and int(c.split('.')[0]) >= 13 else f'torch 是 CUDA {c} 构建的，需要 cu130 及以上')"
+
+EXPOSE 8188
+# 8000：online-explorer（由 EXPLORER_ENABLE=true 开启，默认关闭）
+EXPOSE 8000
+
+# 启动入口：脚本随仓库维护（entrypoint.sh），EXPLORER_ENABLE=true 时后台附带 online-explorer，
+# 再 exec CMD（ComfyUI 保持 PID 1）；开关与参数说明见脚本头部注释。
+# 放在最后一层：改脚本不会连累前面的安装层。COPY 出来的文件默认 root 属主，
+# 只要 0755，ubuntu 用户就能执行；所以临时切 root 补个可执行位再切回，
+# 不用 --chown / --chmod，也不用 install 中转。
+USER root
+COPY entrypoint.sh /home/ubuntu/entrypoint.sh
+RUN chmod 0755 /home/ubuntu/entrypoint.sh
+USER ubuntu
+
+# 默认只用 ComfyUI 默认参数，只加 --listen（默认只监听 127.0.0.1，容器外访问不到）。
+# 显存/内存调参统一在 docker-compose.yaml 的 command 里覆盖（覆盖 CMD，入口仍生效）。
+# ENTRYPOINT 固定为上面的入口脚本，不要用 command 覆盖掉它，否则 explorer 开关失效。
+ENTRYPOINT ["/home/ubuntu/entrypoint.sh"]
+CMD ["python", "main.py", "--listen", "0.0.0.0"]
