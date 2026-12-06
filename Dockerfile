@@ -13,11 +13,6 @@ FROM nvidia/cuda:13.0.2-cudnn-devel-ubuntu24.04
 #   docker build --build-arg PROXY=http://host:port .
 ARG PROXY=
 
-# ComfyUI 源码来源，可换成自己的 fork 或固定到某个分支 / tag：
-#   docker build --build-arg COMFYUI_REF=v0.3.40 .
-ARG COMFYUI_REPO=https://github.com/Comfy-Org/ComfyUI.git
-ARG COMFYUI_REF=master
-
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -42,17 +37,28 @@ RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127
 # 基础镜像自带 ubuntu 用户（uid/gid 1000），直接用它安装运行
 USER ubuntu
 
+# torch 从 cu130 索引装（20 系及以上要求 cu130+），requirements.txt 里的 torch
+# 无版本约束，不会被后续 pip 覆盖。不依赖 ComfyUI 源码，且是构建里最贵的一层，
+# 所以在克隆之前单独装：改源码来源只重跑克隆之后的层，不会重下 torch。
+RUN python3 -m venv /home/ubuntu/venv \
+ && pip install --proxy $PROXY --upgrade pip
+
+# torch 单独一层：几个 G 的 wheel，后面任何一步失败重试都能命中这层缓存。
+RUN pip install --proxy $PROXY --index-url https://download.pytorch.org/whl/cu130 torch torchvision
+
+# ComfyUI 源码来源，可换成自己的 fork 或固定到某个分支 / tag：
+#   docker build --build-arg COMFYUI_REF=v0.3.40 .
+# 声明放在 torch 之后、紧挨克隆：ref 变动只影响克隆及之后的层。
+ARG COMFYUI_REPO=https://github.com/Comfy-Org/ComfyUI.git
+ARG COMFYUI_REF=master
+
 RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127.0.0.1 \
     git clone --depth 1 --branch "$COMFYUI_REF" "$COMFYUI_REPO" /home/ubuntu/ComfyUI
 
 WORKDIR /home/ubuntu/ComfyUI
 
-# torch 从 cu130 索引装（20 系及以上要求 cu130+），requirements.txt 里的 torch
-# 无版本约束，不会被后续 pip 覆盖。
-RUN python3 -m venv /home/ubuntu/venv \
- && pip install --proxy $PROXY --upgrade pip \
- && pip install --proxy $PROXY --index-url https://download.pytorch.org/whl/cu130 torch torchvision \
- && pip install --proxy $PROXY  -r requirements.txt
+# 单独一层：这一步最常调整 / 失败，重试不用重下 torch。
+RUN pip install --proxy $PROXY -r requirements.txt
 
 # 内置自定义节点 ComfyArt（图层拆分 / 矢量化 / OCR 等），依赖一并装进 venv。
 RUN http_proxy=$PROXY https_proxy=$PROXY all_proxy=$PROXY no_proxy=localhost,127.0.0.1 \
