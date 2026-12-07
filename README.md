@@ -103,8 +103,12 @@ docker compose up -d
 
 # 4. 打开
 #    ComfyUI        http://localhost:8188
+#    ComfyArt 画布   http://localhost:8188/comfyart/
 #    文件浏览        http://localhost:8000
 ```
+
+想让 Claude Code、Codex、Qoder 这类外部 agent 驱动 ComfyArt 画布（MCP 地址、启用 MCP、
+各客户端配置、工具清单、可直接贴给 agent 的提示词），见 **[COMFYART-MCP.md](COMFYART-MCP.md)**。
 
 模型按 ComfyUI 的目录结构放进 `models/`（`checkpoints`、`loras`、`vae`、`controlnet` ...），
 容器内看到的就是 `ComfyUI/models/`。只用现成镜像不自己构建时，跳过第 1 步。
@@ -152,6 +156,7 @@ docker compose up -d
 | `build.sh` | 构建 `comfy-box:latest` 的封装：代理切换、入口脚本存在性检查 |
 | `docker-compose.yaml` | 起服务：端口、模型目录、命名卷、GPU、健康检查、日志限额、失败重试 |
 | `.dockerignore` | 构建上下文白名单，只放行 `Dockerfile` 与 `entrypoint.sh` |
+| `COMFYART-MCP.md` | ComfyArt 画布的 MCP 接入说明：地址与项目 id、容器内的启用方式、各客户端配置、工具清单、排错、可复制给 agent 的提示词 |
 
 运行期不依赖本仓库任何文件：入口脚本和全部节点都在镜像里，compose 只负责端口、卷和环境变量。
 
