@@ -26,8 +26,9 @@
 services:
   comfy-box:
     image: comfy-box:latest
-    # 固定容器名，便于 docker exec / docker logs 直接用 comfy-box
-    container_name: comfy-box
+    # 显式以 uid:gid 1000:1000 运行（即镜像自带的 ubuntu 用户），不靠镜像 USER 指令隐含决定。
+    # 宿主 ubuntu 也是 1000，bind mount 的 ./models 与命名卷都能直接读写，无需 chown / 777。
+    user: "1000:1000"
     # 被内核 OOM killer 杀掉（Exited 137）时最多重试 3 次就停：反复重载权重只会拖死宿主
     restart: on-failure:3
     ports:
@@ -64,8 +65,9 @@ services:
         max-file: "3"
 
 volumes:
-  # 显式 name：避免 compose 项目名前缀叠加成 comfy-box_comfy-box-output
+  # 顶层只能是映射（卷键名 -> 配置），列表写法只在 services 下的 volumes 里成立。
+  # 这里不写 name：卷名跟随 compose 项目名，形如 <项目名>_comfy-box-output。
+  # 在仓库目录下项目名就是 comfy-box，实际卷名 comfy-box_comfy-box-output；
+  # 换目录或用 -p 启动会得到新的一套空卷，旧卷数据不会自动跟过来（用 docker volume ls 查）。
   comfy-box-output:
-    name: comfy-box-output
   comfy-box-user:
-    name: comfy-box-user

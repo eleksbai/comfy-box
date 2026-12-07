@@ -22,8 +22,13 @@ NVIDIA Container Toolkit。
 | `/home/ubuntu/ComfyUI/user` | 工作流与设置 |
 | `/home/ubuntu/venv` | python 环境，已在 PATH 里 |
 
-容器以镜像自带的 ubuntu 用户（uid/gid 1000）运行：全新的容器和命名卷默认就可写，
-bind mount 的宿主目录属主由使用者自己保证（权限问题按需 chown）。
+容器固定以 uid/gid `1000:1000` 运行（即镜像自带的 ubuntu 用户，compose 里显式写了
+`user: "1000:1000"`，不靠镜像 USER 指令隐含决定）：全新的容器和命名卷默认就可写，
+bind mount 的宿主目录只要属主是 1000 就行。用 `id -u` 确认宿主用户：
+
+- 宿主用户也是 1000（常见情况）：什么都不用做，`mkdir -p models` 建完即可用；
+- 宿主用户不是 1000：`sudo chown -R 1000:1000 models`（只需一次），不要在 compose 里
+  改成其他 uid，也别用 `chmod 777`——explorer 默认开着在线编辑，777 等于对其文件内容不设防。
 
 ```bash
 docker run -d --name comfy-box \
@@ -62,12 +67,18 @@ docker compose down -v               # 连 output/user 卷一起删（产物丢�
 
 - 换参数：这份 compose 不做变量插值、不读 `.env`，直接改文件里对应的值（`image`、`ports`、
   `./models`、`EXPLORER_*`），改完 `up -d` 重建容器才生效。
-- 命名卷显式命名：产物在 `comfy-box-output`，工作流在 `comfy-box-user`。容器名固定为 `comfy-box`。
+- 容器内用户固定为 uid/gid `1000:1000`（compose 里 `user: "1000:1000"`）。宿主用户不是 1000 时只调
+  宿主目录属主（`sudo chown -R 1000:1000 models`），不要改这个值。
+- 命名卷不写显式 `name:`，卷名跟随 compose 项目名：`<项目名>_<卷键名>`。在仓库目录下项目名就是
+  `comfy-box`，实际卷名是 `comfy-box_comfy-box-output` / `comfy-box_comfy-box-user`；
+  容器名由 compose 生成（`<项目名>-<服务名>-1`），不参与卷名计算。换目录或用 `-p` 启动会得到新的一套空卷，
+  旧卷数据不会自动跟过来（`docker volume ls` 可查实际名字）。
 - 导出产物：
   ```bash
-  docker run --rm -v comfy-box-output:/data -v "$PWD":/out \
+  docker run --rm -v comfy-box_comfy-box-output:/data -v "$PWD":/out \
     alpine tar -czf /out/output.tar.gz -C /data .
   ```
+  卷名带项目名前缀；换过目录或 `-p` 时先 `docker volume ls | grep output` 查一下再填。
 
 常见问题：
 

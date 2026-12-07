@@ -72,6 +72,11 @@ RUN pip install --proxy $PROXY online-explorer
 # CUDA < 13 会让 comfy-kitchen 的 CUDA 后端被整体关掉（comfy/quant_ops.py），构建时就拦住。
 RUN python -c "import torch, sys; c = torch.version.cuda; sys.exit(0 if c and int(c.split('.')[0]) >= 13 else f'torch 是 CUDA {c} 构建的，需要 cu130 及以上')"
 
+# 预建 user/ 目录：ComfyUI 首次启动才创建它。镜像里若没有这个目录，Docker 初始化空的
+# user 命名卷时无处复制属主，会建成 root:root，容器内（1000:1000）保存工作流就会
+# Permission denied；预先建好，空卷首次加载就能继承 1000:1000。
+RUN mkdir -p user
+
 EXPOSE 8188
 # 8000：online-explorer（入口脚本固定启动）
 EXPOSE 8000
