@@ -1,7 +1,7 @@
 # 通用 ComfyUI 运行镜像：ComfyUI 源码、python venv、torch、内置自定义节点全部打进镜像，
 # 运行时不依赖宿主任何本地文件，唯一的运行时映射是模型权重目录（见 docker-compose.yaml）。
 # 构建走 ./build.sh（产物 tag: comfy-box:latest），构建上下文就是本目录，只 COPY 入口脚本
-# entrypoint.sh（其余内容靠 .dockerignore 挡掉，模型目录几十 G 不会进上下文）：
+# entrypoint.sh 和 scripts/ 目录（其余内容靠 .dockerignore 挡掉，模型目录几十 G 不会进上下文）：
 #   ./build.sh
 #   或 docker build -t comfy-box:latest .
 #
@@ -80,6 +80,17 @@ RUN mkdir -p user
 EXPOSE 8188
 # 8000：online-explorer（入口脚本固定启动）
 EXPOSE 8000
+
+# ComfyArt 补丁：settings.py 的 LOCAL_ONLY 定义后追加空元组，去掉「enable-mcp /
+# enable-bot 只能从回环地址修改」的限制（容器走端口映射时来源永远是网桥 IP，
+# 页面按钮和 curl 都会被 403）。构建期执行一次，补丁进镜像，重建容器不丢。
+# scripts/ 整个目录进镜像；放靠后的层：改脚本只重跑本层和后面入口脚本的 COPY，
+# 不连累安装层。COPY 默认 root 属主，目录里都是脚本，统一补可执行位。
+USER root
+COPY scripts/ /home/ubuntu/scripts/
+RUN chmod -R 0755 /home/ubuntu/scripts
+USER ubuntu
+RUN /home/ubuntu/scripts/patch-comfyart.sh
 
 # 启动入口：脚本随仓库维护（entrypoint.sh），固定后台附带 online-explorer，
 # 再 exec CMD（ComfyUI 保持 PID 1）；参数说明见脚本头部注释。

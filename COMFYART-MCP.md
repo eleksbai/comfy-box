@@ -35,13 +35,16 @@ http://<host>:8188/comfyart/mcp?project=<项目 id>
 {"jsonrpc": "2.0", "id": null, "error": {"code": -32000, "message": "ComfyArt MCP is off: turn it on in Agent settings"}}
 ```
 
-正常情况下在页面里「Agent 设置 → 启用 MCP」打勾即可。**但在 Docker 里这一步会失败**：
+镜像已内置补丁（构建期执行 `scripts/patch-comfyart.sh`，把 `settings.py` 的 `LOCAL_ONLY`
+清空），页面里「Agent 设置 → 启用 MCP」直接打勾即可，远程访问也不会再报限制。
 
-> `enable-mcp` / `enable-bot` 服务端限定只能从回环地址修改。走 `-p 8188:8188` 端口映射进来时，
-> 容器看到的来源是网桥 IP（实测 `172.19.0.1`），不是 `127.0.0.1`，于是无论页面按钮还是
-> curl 都会被拒：`enable-mcp can only be changed from the machine running ComfyUI`。
+补丁之前构建的旧镜像没有这个补丁：`enable-mcp` / `enable-bot` 服务端限定只能从回环地址
+修改。走 `-p 8188:8188` 端口映射进来时，容器看到的来源是网桥 IP（实测 `172.19.0.1`），
+不是 `127.0.0.1`，于是无论页面按钮还是 curl 都会被拒：
+`enable-mcp can only be changed from the machine running ComfyUI`。
 
-绕开办法是从**容器内部**访问自己的回环去改（容器里没有 curl，用 python）：
+旧镜像的解法：重建镜像（补丁在构建期随镜像走，`./build.sh` 即可）；不想重建镜像时，
+也可以从**容器内部**访问自己的回环去改（容器里没有 curl，用 python）：
 
 ```bash
 docker compose exec comfy-box python3 -c '
@@ -62,7 +65,8 @@ print(json.load(urllib.request.urlopen(r,timeout=5))["enable-mcp"])'
 - 这个开关只关乎 MCP 端点；页面内那个 Agent 面板还要额外打开 `enable-bot` 并配 provider，
   **外部客户端用不到**，保持关着就行。
 - 设置落在 `user/` 命名卷里，重建容器不丢；`docker compose down -v` 会连设置一起删。
-- 只有 `enable-mcp` / `enable-bot` 等少数项限回环，读设置、调用 MCP 本身从任何机器都能用。
+- 回环限制只对 `enable-mcp` / `enable-bot` 等少数项生效，打补丁后这些也能远程改；
+  读设置、调用 MCP 本身任何时候从任何机器都能用。
 - 想确认当前值（任何机器可读）：
 
   ```bash
@@ -226,7 +230,8 @@ curl -s -X POST "$MCP" -H 'Content-Type: application/json' \
 ## 5. 典型流程
 
 1. `get_canvas` —— 先看清页面上已有什么，别重复造元素。
-2. `list_models` —— 选模型（哪些接受参考图、支持的比例都写在里面）。
+2. `list_models` —— 选模型（哪些接受参考图、支持的比例都写在里面），只能用这里列出的
+   本地已有模型，不要碰没装的模型。
 3. `generate_image` / `generate_video` —— 拿到 id。
 4. `wait_generation(ids=[...])` —— 轮询到 `done`。
 5. `view_canvas` —— 看真实像素，再决定下一步（重生成 / 局部编辑 / 排版）。
@@ -236,8 +241,8 @@ curl -s -X POST "$MCP" -H 'Content-Type: application/json' \
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
-| `ComfyArt MCP is off` | `enable-mcp` 没开，按第 2 节从容器回环打开 |
-| 改设置报 `can only be changed from the machine running ComfyUI` | 走了端口映射，来源不是回环，见第 2 节 |
+| `ComfyArt MCP is off` | `enable-mcp` 没开，按第 2 节打开（新镜像页面直接勾选；旧镜像走容器回环） |
+| 改设置报 `can only be changed from the machine running ComfyUI` | 旧镜像没打补丁，见第 2 节：重建镜像，或从容器回环改 |
 | 工具调用超时 | 页面没开、开的是别的项目，或等生成超过了客户端超时；把客户端工具超时调到 5~10 分钟 |
 | `wait_generation` 一直 `running` | 每次都返回它当时的进度，继续用同样 id 调；`timeout_s` 最大 170 |
 | 报需要指定项目 | 同时打开了多个项目，URL 里补 `?project=<id>` |
@@ -257,17 +262,19 @@ http://<主机>:8188/comfyart/mcp?project=<项目 id>
 
 工作规则：
 1. 动手前先调 get_canvas，看清页面、已有 frame 和 shape 的 id / 坐标 / 尺寸；已有元素上改，不要重复建。
-2. 生成类工具（generate_image / generate_video / edit_* / upscale_* / animate_*）都立即返回 id，
+2. 模型只用 list_models 返回的本地已有模型，不要挑没装的模型，也不要试图下载或安装模型；
+   需要新模型先在服务器上装好。
+3. 生成类工具（generate_image / generate_video / edit_* / upscale_* / animate_*）都立即返回 id，
    必须紧接着用 wait_generation(ids=[...]) 轮询：返回 status=running 就再调一次，直到 done；
    done 后逐项检查，单项可能仍是 error，要把错误原因说出来而不是当作成功。
-3. 生成完成用 view_canvas 看真实像素再判断；不要凭坐标猜效果。
-4. 排版优先用可编辑元素：add_text / add_shape / create_frame / update_shapes；
+4. 生成完成用 view_canvas 看真实像素再判断；不要凭坐标猜效果。
+5. 排版优先用可编辑元素：add_text / add_shape / create_frame / update_shapes；
    不要把「文字」直接画进生成的图片像素里。
-5. 改已有元素用 update_shapes 并传 id；delete_shapes 只删你自己加的元素，别动用户原有内容。
-6. 尺寸单位是页面坐标像素。画板/画框用 create_frame 定义，元素用 frame 参数挂到对应画框内。
-7. 生成图片的 prompt 用详细英文描述，需要画面里出现的确切文字用引号括起来。
-8. 工具报超时：先确认那个项目的 ComfyArt 页面还开着、且不是别的项目；再看是否是等待时间超过客户端超时。
-9. 每次改动后简短汇报：改了哪些元素 id、用了什么模型、结果在哪个画框里。
+6. 改已有元素用 update_shapes 并传 id；delete_shapes 只删你自己加的元素，别动用户原有内容。
+7. 尺寸单位是页面坐标像素。画板/画框用 create_frame 定义，元素用 frame 参数挂到对应画框内。
+8. 生成图片的 prompt 用详细英文描述，需要画面里出现的确切文字用引号括起来。
+9. 工具报超时：先确认那个项目的 ComfyArt 页面还开着、且不是别的项目；再看是否是等待时间超过客户端超时。
+10. 每次改动后简短汇报：改了哪些元素 id、用了什么模型、结果在哪个画框里。
 ```
 
 ## 8. 和镜像的关系

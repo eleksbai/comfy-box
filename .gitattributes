@@ -1,3 +1,5 @@
 # 仓库开了 autocrlf，这里强制入口脚本用 LF：CRLF 会让容器内 /bin/sh 报 bad interpreter
 * text=auto
 entrypoint.sh text eol=lf
+# 同上：脚本要在 Linux 宿主上直接执行，CRLF 会报 bad interpreter
+scripts/*.sh text eol=lf
