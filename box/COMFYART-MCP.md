@@ -35,7 +35,7 @@ http://<host>:8188/comfyart/mcp?project=<项目 id>
 {"jsonrpc": "2.0", "id": null, "error": {"code": -32000, "message": "ComfyArt MCP is off: turn it on in Agent settings"}}
 ```
 
-镜像已内置补丁（构建期执行 `scripts/patch-comfyart.sh`，把 `settings.py` 的 `LOCAL_ONLY`
+镜像已内置补丁（构建期执行 `box/patch-comfyart.sh`，把 `settings.py` 的 `LOCAL_ONLY`
 清空），页面里「Agent 设置 → 启用 MCP」直接打勾即可，远程访问也不会再报限制。
 
 补丁之前构建的旧镜像没有这个补丁：`enable-mcp` / `enable-bot` 服务端限定只能从回环地址
@@ -282,4 +282,6 @@ http://<主机>:8188/comfyart/mcp?project=<项目 id>
 - ComfyArt 在镜像的 `custom_nodes/ComfyArt` 里，随镜像版本走；网页前端、API、MCP 服务器都在这个目录。
   容器里通过 UI 新装的节点随容器重建丢失，要升级 ComfyArt 就改 Dockerfile 里那行 `git clone` 后重建镜像。
 - MCP 端点就是 ComfyUI 的 8188 端口，不需要额外映射端口；`8000` 那个 online-explorer 与本文无关。
-- 接入端不依赖本仓库文件，本文档只是给人看的说明。
+- 接入端不依赖本仓库文件，本文档只是给人看的说明；它和两个脚本一起随镜像打包在容器的
+  `/home/ubuntu/ComfyUI/box/` 下（平铺），`docker exec` 进去可直接
+  `cat /home/ubuntu/ComfyUI/box/COMFYART-MCP.md`。

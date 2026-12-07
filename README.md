@@ -108,7 +108,7 @@ docker compose up -d
 ```
 
 想让 Claude Code、Codex、Qoder 这类外部 agent 驱动 ComfyArt 画布（MCP 地址、启用 MCP、
-各客户端配置、工具清单、可直接贴给 agent 的提示词），见 **[COMFYART-MCP.md](COMFYART-MCP.md)**。
+各客户端配置、工具清单、可直接贴给 agent 的提示词），见 **[box/COMFYART-MCP.md](box/COMFYART-MCP.md)**。
 
 模型按 ComfyUI 的目录结构放进 `models/`（`checkpoints`、`loras`、`vae`、`controlnet` ...），
 容器内看到的就是 `ComfyUI/models/`。只用现成镜像不自己构建时，跳过第 1 步。
@@ -151,12 +151,12 @@ docker compose up -d
 
 | 文件 | 说明 |
 | --- | --- |
-| `Dockerfile` | 镜像定义：CUDA 基础镜像、apt 依赖、ComfyUI 源码、venv + torch cu130、ComfyArt、online-explorer，最后 COPY 入口脚本 |
+| `Dockerfile` | 镜像定义：CUDA 基础镜像、apt 依赖、ComfyUI 源码、venv + torch cu130、ComfyArt、online-explorer，最后 COPY 入口脚本和 `box/` |
 | `entrypoint.sh` | 容器入口：固定后台附加 explorer，前台 `exec` ComfyUI；环境变量说明都写在脚本头部 |
+| `box/` | 随镜像一起打包的脚本与文档，容器内落在 `/home/ubuntu/ComfyUI/box/`（与 `output` / `user` 同级，平铺无子目录）：`patch-comfyart.sh`（构建期补 ComfyArt 的回环限制）、`download-4060ti.sh`（宿主手动下权重）、`COMFYART-MCP.md`（MCP 接入说明） |
 | `build.sh` | 构建 `comfy-box:latest` 的封装：代理切换、入口脚本存在性检查 |
 | `docker-compose.yaml` | 起服务：端口、模型目录、命名卷、GPU、健康检查、日志限额、失败重试 |
-| `.dockerignore` | 构建上下文白名单，只放行 `Dockerfile` 与 `entrypoint.sh` |
-| `COMFYART-MCP.md` | ComfyArt 画布的 MCP 接入说明：地址与项目 id、容器内的启用方式、各客户端配置、工具清单、排错、可复制给 agent 的提示词 |
+| `.dockerignore` | 构建上下文白名单，只放行 `Dockerfile`、`entrypoint.sh` 与 `box/` |
 
 运行期不依赖本仓库任何文件：入口脚本和全部节点都在镜像里，compose 只负责端口、卷和环境变量。
 
@@ -187,7 +187,7 @@ docker build -t comfy-box:v0.3.40 \
 
 要点：
 
-- 构建上下文就是本目录，`.dockerignore` 用白名单（`*` + `!Dockerfile` + `!entrypoint.sh`），
+- 构建上下文就是本目录，`.dockerignore` 用白名单（`*` + `!Dockerfile` + `!entrypoint.sh` + `!box`），
   `models/`、`.venv/`、`.idea/` 不会进上下文。以后要在 Dockerfile 里 `COPY` 新文件，
   记得在 `.dockerignore` 里加一条 `!文件名`。
 - 模型权重不进镜像，只在运行时挂载；`custom_nodes` 全部在镜像里，运行期通过 UI 新装的节点

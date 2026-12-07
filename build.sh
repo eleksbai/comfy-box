@@ -4,7 +4,7 @@
 #   PROXY=http://x.x.x.x:7890 ./build.sh    # 换代理
 set -euo pipefail
 
-# build context 就是本目录；Dockerfile 只 COPY entrypoint.sh，其余内容由 .dockerignore 挡掉，
+# build context 就是本目录；Dockerfile 只 COPY entrypoint.sh 和 box/，其余内容由 .dockerignore 挡掉，
 # 模型目录（可达几十 G）、.venv、.idea 都不会进构建
 cd "$(dirname "$0")"
 
